@@ -29,8 +29,7 @@ export function ImageAdjust({
           className="h-8 w-8"
           size="icon"
           variant="outline"
-          onClick={() => setOpen(true)}
-        >
+          onClick={() => setOpen(true)}>
           <IconAdjustments size={16} />
         </Button>
       </PopoverTrigger>
@@ -47,6 +46,8 @@ export function ImageAdjust({
               max={200}
               value={brightness}
               onChange={(e) => onChange(Number(e.target.value), contrast)}
+              onDoubleClick={() => onChange(100, contrast)}
+              title="Double-click to reset"
               className="w-full accent-primary"
             />
           </div>
@@ -61,6 +62,8 @@ export function ImageAdjust({
               max={200}
               value={contrast}
               onChange={(e) => onChange(brightness, Number(e.target.value))}
+              onDoubleClick={() => onChange(brightness, 100)}
+              title="Double-click to reset"
               className="w-full accent-primary"
             />
           </div>
@@ -68,8 +71,7 @@ export function ImageAdjust({
             variant="outline"
             size="sm"
             className="w-full"
-            onClick={() => onChange(100, 100)}
-          >
+            onClick={() => onChange(100, 100)}>
             Reset
           </Button>
         </div>
