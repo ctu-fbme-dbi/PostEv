@@ -1,4 +1,17 @@
-export type AngleType = "totalCC" | "upperCC" | "pisa" | "back" | "apicalVertebra" | "coronalBalance" | "sagittalBalance" | "thoricalSagittalAlignment" | "thoracolumbar" | "cebb" | "proximalThoracicCobb" | "mainThoracicCobb" | "thoracolumbarCobb";
+export type AngleType =
+  | "totalCC"
+  | "upperCC"
+  | "pisa"
+  | "back"
+  | "apicalVertebra"
+  | "coronalBalance"
+  | "sagittalBalance"
+  | "thoricalSagittalAlignment"
+  | "thoracolumbar"
+  | "cebb"
+  | "proximalThoracicCobb"
+  | "mainThoracicCobb"
+  | "thoracolumbarCobb";
 
 export interface Angle {
   type: AngleType;
@@ -10,26 +23,29 @@ export interface Angle {
   /** Also measure the perpendicular gap from point `fromPointIndex` to
    *  VerticalLines[0] / HorizontalLines[0] (e.g. a landmark to the C7 plumb
    *  line). Reported in cm with DICOM pixel spacing, else px. */
-  LengthFrom?: { fromPointIndex: number; referenceLine: "vertical" | "horizontal" };
+  LengthFrom?: {
+    fromPointIndex: number;
+    referenceLine: "vertical" | "horizontal";
+  };
   /** Hide the degree readout for length-only tools (e.g. ApVrt). */
   HideAngle?: boolean;
 }
 
 /** Where a generated line should terminate. */
 export interface LineLimit {
-  /** "connection" — stop at intersection with a Connection by its index.
-   *  "point"      — stop at an explicit point by its index.
-   *  "verticalLine"  — stop at the vertical line with this index in VerticalLines.
-   *  "horizontalLine" — stop at the horizontal line with this index in HorizontalLines. */
+  /** "connection": stop where the line crosses the Connection at this index.
+   *  "point": stop at the point at this index.
+   *  "verticalLine": stop at the line at this index in VerticalLines.
+   *  "horizontalLine": stop at the line at this index in HorizontalLines. */
   type: "connection" | "point" | "verticalLine" | "horizontalLine";
   index: number;
 }
 
 /** A vertical or horizontal reference line drawn on the canvas. */
 export interface ExtraLine {
-  pointIndex: number;     // the point this line passes through
+  pointIndex: number; // the point this line passes through
   startAt?: LineLimit | null; // null / omitted = image edge
-  endAt?: LineLimit | null;   // null / omitted = image edge
+  endAt?: LineLimit | null; // null / omitted = image edge
 }
 
 export interface UsedAngle {
@@ -93,7 +109,7 @@ export interface CalculatedAngle {
   /** Gap from Angle.LengthFrom to the plumb line, in mm. Set only when the
    *  image has DICOM pixel spacing; otherwise see `lengthPx`. */
   length?: number;
-  /** Same gap in raw pixels — set whenever Angle.LengthFrom is. */
+  /** Same gap in raw pixels. Set whenever Angle.LengthFrom is. */
   lengthPx?: number;
 }
 

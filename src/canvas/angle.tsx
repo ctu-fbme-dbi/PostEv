@@ -5,7 +5,12 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { getPointWithLongerLine } from "@/helpers/angle";
+import {
+  buildLines,
+  computeAngles,
+  getHorizontalLine as getHorizontalLineOf,
+  getVerticalLine as getVerticalLineOf,
+} from "@/helpers/measure";
 import {
   Angle as AngleType,
   CalculatedAngle,
@@ -16,9 +21,8 @@ import {
 import Point from "./point";
 import Connection from "./connection";
 import { Line as KonvaLine, Text } from "react-konva";
-import { throttle } from "lodash";
+import throttle from "lodash/throttle";
 import { useAppStore } from "@/store";
-import { hasValidPixelSpacing } from "@/helpers/pixelSpacing";
 
 interface AngleProps {
   angle: AngleType;
@@ -50,7 +54,8 @@ const Angle = ({
   stageScale,
   pixelSpacingMm = null,
 }: AngleProps) => {
-  const { lineColor } = useAppStore();
+  const lineColor = useAppStore((s) => s.lineColor);
+  const markAngleUsed = useAppStore((s) => s.markAngleUsed);
   const [linePoints, setLinePoints] = useState<Line[]>([]);
   const [localPoints, setLocalPoints] = useState<PointWithIndex[]>([]);
   const [calculateAnglesArray, setCalculateAnglesArray] = useState<
@@ -97,487 +102,87 @@ const Angle = ({
     angleValuesProcessed.current = false;
   }, [angle, points, photoSize.width, photoSize.height, curIndex, tool]);
 
-  const setPoint = useCallback(
-    throttle((index: number, point: PointType) => {
-      setLocalPoints((prevPoints) => {
-        const pointIndex = prevPoints.findIndex((p) => p.index === index);
-        if (pointIndex === -1) return prevPoints;
+  const setPoint = useMemo(
+    () =>
+      throttle((index: number, point: PointType) => {
+        setLocalPoints((prevPoints) => {
+          const pointIndex = prevPoints.findIndex((p) => p.index === index);
+          if (pointIndex === -1) return prevPoints;
 
-        const currentPoint = prevPoints[pointIndex].point;
-        if (
-          typeof currentPoint.x === "number" &&
-          typeof currentPoint.y === "number" &&
-          typeof point.x === "number" &&
-          typeof point.y === "number" &&
-          currentPoint.x === point.x &&
-          currentPoint.y === point.y
-        ) {
-          return prevPoints;
-        }
+          const currentPoint = prevPoints[pointIndex].point;
+          if (
+            typeof currentPoint.x === "number" &&
+            typeof currentPoint.y === "number" &&
+            typeof point.x === "number" &&
+            typeof point.y === "number" &&
+            currentPoint.x === point.x &&
+            currentPoint.y === point.y
+          ) {
+            return prevPoints;
+          }
 
-        const newPoints = [...prevPoints];
-        newPoints[pointIndex] = {
-          ...newPoints[pointIndex],
-          point: { ...point },
-        };
-        return newPoints;
-      });
-    }, 16),
+          const newPoints = [...prevPoints];
+          newPoints[pointIndex] = {
+            ...newPoints[pointIndex],
+            point: { ...point },
+          };
+          return newPoints;
+        });
+      }, 16),
     []
   );
+  // Drop a pending drag update when switching images so it can't land on the new one.
+  useEffect(() => () => setPoint.cancel(), [setPoint, curIndex]);
 
-  const findIntersection = useCallback((line1: Line, line2: Line) => {
-    if (
-      !line1 ||
-      !line2 ||
-      typeof line1.start.x !== "number" ||
-      typeof line1.start.y !== "number" ||
-      typeof line1.end.x !== "number" ||
-      typeof line1.end.y !== "number" ||
-      typeof line2.start.x !== "number" ||
-      typeof line2.start.y !== "number" ||
-      typeof line2.end.x !== "number" ||
-      typeof line2.end.y !== "number"
-    ) {
-      return null;
-    }
-
-    const { start: p1, end: p2 } = line1;
-    const { start: p3, end: p4 } = line2;
-
-    if (
-      p1.x === null ||
-      p1.y === null ||
-      p2.x === null ||
-      p2.y === null ||
-      p3.x === null ||
-      p3.y === null ||
-      p4.x === null ||
-      p4.y === null
-    ) {
-      return null;
-    }
-
-    const denominator =
-      (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
-
-    if (Math.abs(denominator) < 0.001) {
-      return null;
-    }
-
-    const a = p1.x * p2.y - p1.y * p2.x;
-    const b = p3.x * p4.y - p3.y * p4.x;
-
-    const intersectX = (a * (p3.x - p4.x) - (p1.x - p2.x) * b) / denominator;
-    const intersectY = (a * (p3.y - p4.y) - (p1.y - p2.y) * b) / denominator;
-
-    return { x: intersectX, y: intersectY };
-  }, []);
-
-  const getVerticalLine = useCallback((): Line | null => {
-    const extraLine = angle.VerticalLines?.[0];
-    if (!extraLine) return null;
-    const pt = localPoints.find((p) => p.index === extraLine.pointIndex);
-    if (
-      !pt ||
-      typeof pt.point.x !== "number" ||
-      typeof pt.point.y !== "number"
-    )
-      return null;
-    return {
-      start: { x: pt.point.x, y: 0 },
-      end: { x: pt.point.x, y: photoSize.height },
-    };
-  }, [angle, localPoints, photoSize.height]);
-
-  const resolveHorizontalLimit = useCallback(
-    (limit: { type: string; index: number } | null | undefined, fallback: number): number => {
-      if (!limit) return fallback;
-      if (limit.type === "point") {
-        const pt = localPoints.find((p) => p.index === limit.index);
-        if (pt && typeof pt.point.x === "number") return pt.point.x;
-      }
-      if (limit.type === "verticalLine") {
-        const vEntry = angle.VerticalLines?.[limit.index];
-        if (vEntry) {
-          const vPt = localPoints.find((p) => p.index === vEntry.pointIndex);
-          if (vPt && typeof vPt.point.x === "number") return vPt.point.x;
-        }
-      }
-      return fallback;
-    },
-    [angle, localPoints]
+  const size = useMemo(
+    () => ({ width: photoSize.width, height: photoSize.height }),
+    [photoSize.width, photoSize.height]
   );
 
-  const getHorizontalLine = useCallback((): Line | null => {
-    const extraLine = angle.HorizontalLines?.[0];
-    if (!extraLine) return null;
-    const pt = localPoints.find((p) => p.index === extraLine.pointIndex);
-    if (
-      !pt ||
-      typeof pt.point.x !== "number" ||
-      typeof pt.point.y !== "number"
-    )
-      return null;
-    const y = pt.point.y;
-    const startX = resolveHorizontalLimit(extraLine.startAt, 0);
-    const endX   = resolveHorizontalLimit(extraLine.endAt,   photoSize.width);
-    return {
-      start: { x: startX, y },
-      end:   { x: endX,   y },
-    };
-  }, [angle, localPoints, photoSize.width, resolveHorizontalLimit]);
+  const getVerticalLine = useCallback(
+    () => getVerticalLineOf(angle, localPoints, size),
+    [angle, localPoints, size]
+  );
 
-
-  // Perpendicular gap from the `LengthFrom` point to the plumb line, in px and
-  // (if calibrated) mm. Horizontal gap scales by column spacing, vertical by row.
-  const computeLength = useCallback(():
-    | { px: number; mm: number | null }
-    | undefined => {
-    if (!angle.LengthFrom) return undefined;
-    const pt = localPoints.find((p) => p.index === angle.LengthFrom!.fromPointIndex);
-    if (!pt || typeof pt.point.x !== "number" || typeof pt.point.y !== "number")
-      return undefined;
-
-    const pxLength =
-      angle.LengthFrom.referenceLine === "vertical"
-        ? (() => {
-            const vLine = getVerticalLine();
-            if (!vLine || typeof vLine.start.x !== "number") return undefined;
-            return Math.abs(pt.point.x - vLine.start.x);
-          })()
-        : (() => {
-            const hLine = getHorizontalLine();
-            if (!hLine || typeof hLine.start.y !== "number") return undefined;
-            return Math.abs(pt.point.y - hLine.start.y);
-          })();
-
-    if (typeof pxLength !== "number") return undefined;
-
-    if (!hasValidPixelSpacing(pixelSpacingMm)) {
-      return { px: pxLength, mm: null };
-    }
-
-    const spacing =
-      angle.LengthFrom.referenceLine === "vertical"
-        ? pixelSpacingMm.column
-        : pixelSpacingMm.row;
-
-    if (typeof spacing === "number" && !Number.isNaN(spacing) && spacing > 0) {
-      return { px: pxLength, mm: pxLength * spacing };
-    }
-
-    return { px: pxLength, mm: null };
-  }, [angle, localPoints, getVerticalLine, getHorizontalLine, pixelSpacingMm]);
+  const getHorizontalLine = useCallback(
+    () => getHorizontalLineOf(angle, localPoints, size),
+    [angle, localPoints, size]
+  );
 
   const calculateAngles = useCallback(() => {
     if (!angle || !angle.ShownedAngles || !linePoints.length) return;
 
-    const newCalculatedAngles: CalculatedAngle[] = [];
-    const lengthResult = computeLength();
-
-    if (angle.HorizontalLines?.length) {
-      const horizontalLine = getHorizontalLine();
-      if (!horizontalLine) return;
-      const connLine = linePoints[0]; 
-      if (!connLine) return;
-
-      const intersectionPoint = findIntersection(connLine, horizontalLine);
-      if (!intersectionPoint) return;
-
-      if (
-        typeof connLine.start.x === "number" &&
-        typeof connLine.start.y === "number" &&
-        typeof connLine.end.x === "number" &&
-        typeof connLine.end.y === "number"
-      ) {
-        const vectorA = {
-          x: connLine.end.x - connLine.start.x,
-          y: connLine.end.y - connLine.start.y,
-        };
-        const vectorB = { x: 1, y: 0 };
-
-        const dotProduct = vectorA.x * vectorB.x + vectorA.y * vectorB.y;
-        const magnitudeA = Math.sqrt(vectorA.x ** 2 + vectorA.y ** 2);
-
-        if (magnitudeA === 0) return;
-
-        const cosValue = Math.max(-1, Math.min(1, dotProduct / magnitudeA));
-        const angleRadians = Math.acos(cosValue);
-        let angleDegrees = (angleRadians * 180) / Math.PI;
-        if (angleDegrees > 90) angleDegrees = 180 - angleDegrees;
-
-        newCalculatedAngles.push({
-          x: intersectionPoint.x,
-          y: intersectionPoint.y,
-          angle: angleDegrees,
-          length: lengthResult?.mm ?? undefined,
-          lengthPx: lengthResult?.px,
-        });
-      }
-    } else if (angle.VerticalLines?.length) {
-      const verticalLine = getVerticalLine();
-      if (!verticalLine) return;
-      const csvlLine = linePoints[0]; 
-      if (!csvlLine) return;
-
-      const intersectionPoint = findIntersection(csvlLine, verticalLine);
-      if (!intersectionPoint) return;
-
-      if (
-        typeof csvlLine.start.x === "number" &&
-        typeof csvlLine.start.y === "number" &&
-        typeof csvlLine.end.x === "number" &&
-        typeof csvlLine.end.y === "number"
-      ) {
-        const vectorA = {
-          x: csvlLine.end.x - csvlLine.start.x,
-          y: csvlLine.end.y - csvlLine.start.y,
-        };
-        const vectorB = { x: 0, y: 1 };
-
-        const dotProduct = vectorA.x * vectorB.x + vectorA.y * vectorB.y;
-        const magnitudeA = Math.sqrt(vectorA.x ** 2 + vectorA.y ** 2);
-
-        if (magnitudeA === 0) return;
-
-        const cosValue = Math.max(
-          -1,
-          Math.min(1, dotProduct / magnitudeA)
-        );
-        const angleRadians = Math.acos(cosValue);
-        let angleDegrees = (angleRadians * 180) / Math.PI;
-        if (angleDegrees > 90) angleDegrees = 180 - angleDegrees;
-
-        newCalculatedAngles.push({
-          x: intersectionPoint.x,
-          y: intersectionPoint.y,
-          angle: angleDegrees,
-          length: lengthResult?.mm ?? undefined,
-          lengthPx: lengthResult?.px,
-        });
-      }
-    } else {
-      angle.ShownedAngles.forEach((showedAngle) => {
-        if (
-          showedAngle.connectionA.index < 0 ||
-          showedAngle.connectionA.index >= linePoints.length ||
-          showedAngle.connectionB.index < 0 ||
-          showedAngle.connectionB.index >= linePoints.length
-        ) {
-          return;
-        }
-
-        const lineA = linePoints[showedAngle.connectionA.index];
-        const lineB = linePoints[showedAngle.connectionB.index];
-
-        if (!lineA || !lineB) return;
-
-        const intersectionPoint = findIntersection(lineA, lineB);
-        if (!intersectionPoint) return;
-
-        if (
-          typeof lineA.start.x === "number" &&
-          typeof lineA.start.y === "number" &&
-          typeof lineA.end.x === "number" &&
-          typeof lineA.end.y === "number" &&
-          typeof lineB.start.x === "number" &&
-          typeof lineB.start.y === "number" &&
-          typeof lineB.end.x === "number" &&
-          typeof lineB.end.y === "number"
-        ) {
-          const vectorA = {
-            x: lineA.end.x - lineA.start.x,
-            y: lineA.end.y - lineA.start.y,
-          };
-
-          const vectorB = {
-            x: lineB.end.x - lineB.start.x,
-            y: lineB.end.y - lineB.start.y,
-          };
-
-          const dotProduct = vectorA.x * vectorB.x + vectorA.y * vectorB.y;
-          const magnitudeA = Math.sqrt(vectorA.x ** 2 + vectorA.y ** 2);
-          const magnitudeB = Math.sqrt(vectorB.x ** 2 + vectorB.y ** 2);
-
-          if (magnitudeA === 0 || magnitudeB === 0) return;
-
-          const cosValue = Math.max(
-            -1,
-            Math.min(1, dotProduct / (magnitudeA * magnitudeB))
-          );
-          const angleRadians = Math.acos(cosValue);
-          const angleDegrees = (angleRadians * 180) / Math.PI;
-
-          newCalculatedAngles.push({
-            x: intersectionPoint.x,
-            y: intersectionPoint.y,
-            angle: angleDegrees,
-          });
-        }
-      });
-    }
-
+    const newCalculatedAngles = computeAngles(
+      angle,
+      linePoints,
+      localPoints,
+      size,
+      pixelSpacingMm
+    );
     setCalculateAnglesArray(newCalculatedAngles);
 
     if (newCalculatedAngles.length > 0 && !angleValuesProcessed.current) {
       angleValuesProcessed.current = true;
-      if (newCalculatedAngles[0]) {
-        handlePhotoAngleValues(newCalculatedAngles[0]);
-      }
+      handlePhotoAngleValues(newCalculatedAngles[0]);
     }
   }, [
-    linePoints,
     angle,
-    findIntersection,
+    linePoints,
+    localPoints,
+    size,
+    pixelSpacingMm,
     handlePhotoAngleValues,
-    getVerticalLine,
-    getHorizontalLine,
-    computeLength,
   ]);
 
   const updateLinePoints = useCallback(() => {
     if (!angle || !angle.Connections || !localPoints.length) return;
-
-    const newLinePoints: Line[] = [];
-    const largerImageDimension = Math.max(photoSize.width, photoSize.height);
-    const baseOverlapSize = largerImageDimension / 300;
-
-    angle.Connections.forEach((connection) => {
-      const firstPoint = localPoints.find(
-        (p) => p.index === connection.startIndex
-      );
-      const secondPoint = localPoints.find(
-        (p) => p.index === connection.endIndex
-      );
-
-      if (
-        !firstPoint ||
-        !secondPoint ||
-        typeof firstPoint.point.x !== "number" ||
-        typeof firstPoint.point.y !== "number" ||
-        typeof secondPoint.point.x !== "number" ||
-        typeof secondPoint.point.y !== "number"
-      ) {
-        return;
-      }
-
-      try {
-        if (connection.endOverlap === 0 && connection.startOverlap === 0) {
-          newLinePoints.push({
-            start: { ...firstPoint.point },
-            end: { ...secondPoint.point },
-          });
-        } else if (
-          connection.endOverlap === 0 &&
-          connection.startOverlap !== 0
-        ) {
-          const startPoint = getPointWithLongerLine(
-            firstPoint.point,
-            secondPoint.point,
-            connection.startOverlap * 1 * baseOverlapSize
-          );
-
-          if (
-            startPoint &&
-            typeof startPoint.x === "number" &&
-            typeof startPoint.y === "number"
-          ) {
-            newLinePoints.push({
-              start: startPoint,
-              end: { ...secondPoint.point },
-            });
-          }
-        } else if (
-          connection.endOverlap !== 0 &&
-          connection.startOverlap === 0
-        ) {
-          const endPoint = getPointWithLongerLine(
-            secondPoint.point,
-            firstPoint.point,
-            connection.endOverlap * 1 * baseOverlapSize
-          );
-
-          if (
-            endPoint &&
-            typeof endPoint.x === "number" &&
-            typeof endPoint.y === "number"
-          ) {
-            newLinePoints.push({
-              start: { ...firstPoint.point },
-              end: endPoint,
-            });
-          }
-        } else {
-          const startPoint = getPointWithLongerLine(
-            firstPoint.point,
-            secondPoint.point,
-            connection.startOverlap * 1 * baseOverlapSize
-          );
-
-          const endPoint = getPointWithLongerLine(
-            secondPoint.point,
-            firstPoint.point,
-            connection.endOverlap * 1 * baseOverlapSize
-          );
-
-          if (
-            startPoint &&
-            endPoint &&
-            typeof startPoint.x === "number" &&
-            typeof startPoint.y === "number" &&
-            typeof endPoint.x === "number" &&
-            typeof endPoint.y === "number"
-          ) {
-            newLinePoints.push({
-              start: startPoint,
-              end: endPoint,
-            });
-          }
-        }
-      } catch (error) {
-        console.error("Error in line calculation:", error);
-      }
-    });
-
-    if (angle.ParalelLines) {
-      angle.ParalelLines.forEach((paraLine) => {
-        const atConn = angle.Connections[paraLine.atConnection];
-        if (!atConn) return;
-        const originIndex =
-          paraLine.atEnd === "start" ? atConn.startIndex : atConn.endIndex;
-        const originPt = localPoints.find((p) => p.index === originIndex);
-        if (
-          !originPt ||
-          typeof originPt.point.x !== "number" ||
-          typeof originPt.point.y !== "number"
-        )
-          return;
-
-        const refLine = newLinePoints[paraLine.parallelTo];
-        if (
-          !refLine ||
-          typeof refLine.start.x !== "number" ||
-          typeof refLine.start.y !== "number" ||
-          typeof refLine.end.x !== "number" ||
-          typeof refLine.end.y !== "number"
-        )
-          return;
-
-        const dx = refLine.end.x - refLine.start.x;
-        const dy = refLine.end.y - refLine.start.y;
-
-        newLinePoints.push({
-          start: { ...originPt.point },
-          end: { x: originPt.point.x + dx, y: originPt.point.y + dy },
-        });
-      });
-    }
-
-    if (JSON.stringify(newLinePoints) !== JSON.stringify(linePoints)) {
-      setLinePoints(newLinePoints);
-    }
-  }, [angle, localPoints, photoSize.width, photoSize.height]);
+    const newLinePoints = buildLines(angle, localPoints, size);
+    setLinePoints((prev) =>
+      JSON.stringify(newLinePoints) === JSON.stringify(prev)
+        ? prev
+        : newLinePoints
+    );
+  }, [angle, localPoints, size]);
 
   useEffect(() => {
     if (localPoints.length > 0) {
@@ -700,11 +305,14 @@ const Angle = ({
         point={point.point}
         disabled={false}
         info={point.point.info || ""}
-        setFunction={(newPoint) => setPoint(point.index, newPoint)}
+        setFunction={(newPoint) => {
+          markAngleUsed();
+          setPoint(point.index, newPoint);
+        }}
         stageScale={stageScale}
       />
     ));
-  }, [localPoints, stageScale, setPoint]);
+  }, [localPoints, stageScale, setPoint, markAngleUsed]);
 
   const verticalLineComponent = useMemo(() => {
     if (!angle.VerticalLines?.length) return null;
