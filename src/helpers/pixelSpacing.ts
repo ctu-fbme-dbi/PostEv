@@ -1,7 +1,5 @@
 export type PixelSpacingMm =
-  | { row: number | null; column: number | null }
-  | null
-  | undefined;
+  { row: number | null; column: number | null } | null | undefined;
 
 /** True when both axes of DICOM pixel spacing are present and positive, so
  *  pixel distances can be converted to cm. */
@@ -9,11 +7,7 @@ export function hasValidPixelSpacing(
   px: PixelSpacingMm
 ): px is { row: number; column: number } {
   return (
-    !!px &&
-    px.row != null &&
-    px.column != null &&
-    px.row > 0 &&
-    px.column > 0
+    !!px && px.row != null && px.column != null && px.row > 0 && px.column > 0
   );
 }
 
@@ -23,3 +17,6 @@ export const DICOM_REQUIRED_TOOLS = [
   "coronalBalance",
   "sagittalBalance",
 ] as const;
+
+export const needsCalibration = (codeName: string) =>
+  (DICOM_REQUIRED_TOOLS as readonly string[]).includes(codeName);

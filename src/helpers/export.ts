@@ -1,11 +1,13 @@
-import { Data } from "@/types";
+import { AngleValues, Data, PhotoAngleValues, Point } from "@/types";
 import JSZip from "jszip";
+import { loadImageFromBlob } from "./image";
+import { downloadBlob } from "./download";
 
-const EXPORT_VERSION = "1.1.0"; 
+const EXPORT_VERSION = "1.1.0";
 
 export const exportPhotosWithJson = async (
   data: Data[],
-  photoAngleValues: any[] = [],
+  photoAngleValues: PhotoAngleValues[] = [],
   zipName?: string
 ) => {
   const zip = new JSZip();
@@ -40,34 +42,33 @@ export const exportPhotosWithJson = async (
       const width = image.width;
       const height = image.height;
 
-      const objectUrl = URL.createObjectURL(dataItem.file);
-      const imageBlob = await fetch(objectUrl).then((r) => r.blob());
-      URL.revokeObjectURL(objectUrl);
-      zip.file(imageFilePath, imageBlob);
+      zip.file(imageFilePath, dataItem.file);
 
       const photoAngleValue = photoAngleValues[i] || { angles: [] };
 
       const relativePoints =
-        dataItem.angle?.points?.map((p: any) =>
+        dataItem.angle?.points?.map((p: Point) =>
           p.x != null && p.y != null
             ? { ...p, x: p.x / width, y: p.y / height }
             : { ...p }
         ) || [];
 
-      const relativeAngleValues = (photoAngleValue.angles || []).map((a: any) => {
-        const value = a.value || {};
-        return {
-          ...a,
-          value:
-            value.x != null && value.y != null
-              ? {
-                  ...value,
-                  x: value.x / width,
-                  y: value.y / height,
-                }
-              : value,
-        };
-      });
+      const relativeAngleValues = (photoAngleValue.angles || []).map(
+        (a: AngleValues) => {
+          const value = a.value;
+          return {
+            ...a,
+            value:
+              value.x != null && value.y != null
+                ? {
+                    ...value,
+                    x: value.x / width,
+                    y: value.y / height,
+                  }
+                : value,
+          };
+        }
+      );
 
       const relativeAngle = dataItem.angle
         ? { ...dataItem.angle, points: relativePoints }
@@ -94,29 +95,5 @@ export const exportPhotosWithJson = async (
   }
 
   const zipBlob = await zip.generateAsync({ type: "blob" });
-  const zipUrl = URL.createObjectURL(zipBlob);
-
-  const link = document.createElement("a");
-  link.href = zipUrl;
-  link.download = `${zipName || "exported_files"}.zip`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(zipUrl);
-};
-
-const loadImageFromBlob = (file: Blob): Promise<HTMLImageElement> => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = (err) => {
-      URL.revokeObjectURL(url);
-      reject(err);
-    };
-    img.src = url;
-  });
+  downloadBlob(zipBlob, `${zipName || "exported_files"}.zip`);
 };
