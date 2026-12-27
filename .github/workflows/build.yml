@@ -12,13 +12,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run test
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
 
@@ -41,10 +41,14 @@ jobs:
           tar -czf dist.tar.gz -C dist .
           echo "${GITHUB_SHA}" > version.txt
 
+      # Recreate the release so the latest tag and the publish date follow this commit.
       - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          files: |
-            dist.tar.gz
-            version.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dist.tar.gz version.txt \
+            --target "${GITHUB_SHA}" \
+            --title "latest" \
+            --notes "Build of ${GITHUB_SHA}" \
+            --latest
