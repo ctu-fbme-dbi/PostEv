@@ -172,7 +172,10 @@ test.describe("Photo workspace", () => {
     await loadImages(page, /Load photos/, [
       { name: "broken.png", buffer: Buffer.from("not a png") },
     ]);
-    await expect(page.getByText("Could not open image")).toBeVisible();
+    // exact: the toast's aria-live announcer repeats the title inside longer text.
+    await expect(
+      page.getByText("Could not open image", { exact: true })
+    ).toBeVisible();
   });
 
   test("Close images asks for confirmation; dismiss keeps images", async ({
