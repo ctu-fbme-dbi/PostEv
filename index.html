@@ -1,10 +1,24 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Assets load from "./", relative to this URL. On "/photo/" they would
+      // resolve to "/photo/assets/" and fail, so drop the trailing slash of a
+      // route before any asset URL is read. Keep the names in sync with App.tsx.
+      (function () {
+        var m = location.pathname.match(/^(.*\/(?:photo|xray|preprocess))\/+$/);
+        if (m)
+          history.replaceState(
+            null,
+            "",
+            m[1] + location.search + location.hash
+          );
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PostEv</title>
+    <title>Posteval</title>
   </head>
   <body>
     <div id="root" class="w-screen-dvw h-screen-dvh overflow-hidden"></div>

@@ -7,7 +7,9 @@ import React, {
   useCallback,
 } from "react";
 import { Circle, Text } from "react-konva";
-import { throttle } from "lodash";
+import throttle from "lodash/throttle";
+import type Konva from "konva";
+import type { KonvaEventObject } from "konva/lib/Node";
 import { useAppStore } from "@/store";
 
 interface PointProps {
@@ -25,9 +27,9 @@ const Point = ({
   setFunction,
   stageScale,
 }: PointProps) => {
-  const textRef = useRef<any>(null);
+  const textRef = useRef<Konva.Text>(null);
   const [isHover, setIsHover] = useState<boolean>(false);
-  const { lineColor } = useAppStore();
+  const lineColor = useAppStore((s) => s.lineColor);
 
   const isSafari = useMemo(() => {
     return /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
@@ -56,21 +58,23 @@ const Point = ({
     }
   }, [isSafari]);
 
-  const handleDragMove = useCallback(
-    throttle((e: any) => {
-      const x = e.target.x();
-      const y = e.target.y();
+  const handleDragMove = useMemo(
+    () =>
+      throttle((e: KonvaEventObject<DragEvent>) => {
+        const x = e.target.x();
+        const y = e.target.y();
 
-      if (typeof x === "number" && typeof y === "number") {
-        setFunction({
-          x,
-          y,
-          info: info || "",
-        });
-      }
-    }, 16), // ~60fps
+        if (typeof x === "number" && typeof y === "number") {
+          setFunction({
+            x,
+            y,
+            info: info || "",
+          });
+        }
+      }, 16), // ~60fps
     [setFunction, info]
   );
+  useEffect(() => () => handleDragMove.cancel(), [handleDragMove]);
 
   const handleMouseOver = useCallback(() => {
     if (isSafari) {

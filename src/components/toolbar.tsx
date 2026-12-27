@@ -1,194 +1,349 @@
 import { cn } from "@/lib/utils";
-import { useState, forwardRef } from "react";
+import { forwardRef, ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import ToolbarButton from "@/toolbar/toolbar_button";
-import { Tool } from "@/data/tools";
+import {
+  IconBookDownload,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconDeviceFloppy,
+  IconDownload,
+  IconFileSpreadsheet,
+  IconFileZip,
+  IconFlipVertical,
+  IconHome,
+  IconImageInPicture,
+  IconSettingsAutomation,
+  IconX,
+  IconHandMove,
+  IconCheck,
+} from "@tabler/icons-react";
+import { Tool, findTool, toolName } from "@/data/tools";
+import { AppMode, MODULES, preprocessPath } from "@/data/modules";
+import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "@/store";
+import { hasValidPixelSpacing, needsCalibration } from "@/helpers/pixelSpacing";
+import { Button } from "./ui/button";
 import { ColorPicker } from "./ui/color_picker";
 import { ImageAdjust } from "./ui/image_adjust";
-import { IconCrop } from "@tabler/icons-react";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 interface ToolbarProps {
   className?: string;
+  mode: AppMode;
   setTool: (tool: string) => void;
   tool: string;
   tools: Tool[];
 }
 
+const ToolButton = ({
+  active,
+  shown,
+  muted,
+  title,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  shown?: boolean;
+  muted?: boolean;
+  title: string;
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <button
+    title={title}
+    aria-pressed={active}
+    onClick={onClick}
+    className={cn(
+      "flex h-8 items-center gap-1.5 border-r border-foreground/15 px-3 text-sm last:border-r-0",
+      active
+        ? "bg-foreground font-medium text-background"
+        : cn(
+            "hover:bg-muted",
+            shown && "shadow-[inset_0_-2px_0_hsl(var(--foreground))]",
+            muted && "text-muted-foreground"
+          )
+    )}>
+    {children}
+  </button>
+);
+
+const MenuItem = ({
+  icon,
+  label,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) => (
+  <button
+    disabled={disabled}
+    onClick={onClick}
+    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-40">
+    {icon}
+    {label}
+  </button>
+);
+
 const Toolbar = forwardRef<HTMLDivElement, ToolbarProps>(
-  ({ className, tool, setTool, tools }, ref) => {
-    const [isOpen, setIsOpen] = useState<string | null>(null);
-    const { lineColor, setLineColor, data, view, setImageAdjust } = useAppStore();
+  ({ className, mode, tool, setTool, tools }, ref) => {
     const navigate = useNavigate();
-
-    const photoManipulationTools = tools.find((t) => t.codeName === "photomanipulation")
-    const photoSwitch = tools.find((t) => t.codeName === "photoswitch")
-    const importExport = tools.find((t) => t.codeName === "importexport")
-    const loadedFilemanagment = tools.find((t) => t.codeName === "lfmanagment")
-    const removeFiles = tools.find((t) => t.codeName === "removeFiles")
-    const xrayTools = tools.find((t) => t.codeName === "xray")
-
-    const measuringTools = tools.filter(
-      (t) =>
-        t.codeName !== "photomanipulation" && t.codeName !== "photoswitch" && t.codeName !== "importexport" && t.codeName !== "lfmanagment" && t.codeName !== "removeFiles" && t.codeName !== "xray"
+    const [exportOpen, setExportOpen] = useState(false);
+    const { lineColor, setLineColor, data, view, setImageAdjust } = useAppStore(
+      useShallow((s) => ({
+        lineColor: s.lineColor,
+        setLineColor: s.setLineColor,
+        data: s.data,
+        view: s.view,
+        setImageAdjust: s.setImageAdjust,
+      }))
     );
 
+    const isDisabled = (codeName: string) =>
+      findTool(tools, codeName)?.disabled ?? false;
+
+    const current = data?.[view.index];
+    const noData = !current;
+    const calibrated = hasValidPixelSpacing(current?.pixelSpacingMm);
+    const mod = MODULES[mode];
+
+    const runExport = (codeName: string) => {
+      setExportOpen(false);
+      setTool(codeName);
+    };
+
+    const importSession = () => {
+      if (
+        noData ||
+        window.confirm(
+          "Importing replaces the loaded images. Unsaved measurements will be lost."
+        )
+      ) {
+        setTool("import");
+      }
+    };
+
+    const closeImages = () => {
+      if (
+        window.confirm(
+          "Close all loaded images? Unsaved measurements will be lost."
+        )
+      ) {
+        setTool("removeFiles");
+      }
+    };
+
     return (
-      <div ref={ref} className={cn("flex justify-center", className)}>
-        <div className="relative w-screen-dvw flex items-center justify-center overflow-hidden bg-card p-2 shadow-xl transition-all duration-200 ease-in-out">
-          <div className="flex min-w-max items-center justify-center">
-            {photoManipulationTools && (
-              <div className="flex items-center">
-                <ToolbarButton
-                  key={photoManipulationTools.codeName}
-                  tool={photoManipulationTools}
-                  onClickOpen={() => { }}
-                  onClickSet={setTool}
-                  isOpen={true}
-                  activeTool={tool}
-                />
-              </div>
-            )}
-
-            <div className="mx-4 h-8 w-[1px] bg-border" />
-            {measuringTools.map((mainTool) => {
-
-              return (
-                <div
-                  key={mainTool.codeName}
-                  className={cn(
-                    "flex mr-2 items-center overflow-hidden transition-all duration-300 ease-in-out max-w-[400px] opacity-100 "
-                  )}>
-                  <ToolbarButton
-                    tool={mainTool}
-                    onClickOpen={(codeName) => {
-                      setIsOpen(isOpen === codeName ? null : codeName);
-                    }}
-                    onClickSet={setTool}
-                    isOpen={isOpen === mainTool.codeName}
-                    activeTool={tool}
-                  />
-                </div>
-              );
-            })}
-            <div className="mx-4 h-8 w-[1px] bg-border" />
-
-            {xrayTools && (
-              <div className={cn("flex items-center overflow-hidden transition-all duration-300 ease-in-out max-w-[400px] opacity-100", isOpen === xrayTools.codeName && "mr-2")}>
-                <ToolbarButton
-                  key={xrayTools.codeName}
-                  tool={xrayTools}
-                  onClickOpen={(codeName) => {
-                    setIsOpen(isOpen === codeName ? null : codeName);
-                  }}
-                  onClickSet={setTool}
-                  isOpen={isOpen === xrayTools.codeName}
-                  activeTool={tool}
-                />
-              </div>
-            )}
-
-            <div className="mx-4 h-8 w-[1px] bg-border" />
-
-            {photoSwitch && (
-              <div className="flex items-center">
-                <ToolbarButton
-                  key={photoSwitch.codeName}
-                  tool={photoSwitch}
-                  onClickOpen={() => { }}
-                  onClickSet={setTool}
-                  isOpen={true}
-                  activeTool={tool}
-                />
-              </div>
-            )}
-
-            <div className="mx-4 h-8 w-[1px] bg-border" />
-
-            {importExport && (
-              <div className="flex items-center">
-                <ToolbarButton
-                  key={importExport.codeName}
-                  tool={importExport}
-                  onClickOpen={() => { }}
-                  onClickSet={setTool}
-                  isOpen={true}
-                  activeTool={tool}
-                />
-              </div>
-            )}
-
-            <div className="mx-4 h-8 w-[1px] bg-border" />
-
+      <div ref={ref} className={cn("border-b bg-card", className)}>
+        {/* Row 1: where am I, which image, file actions */}
+        <div className="flex h-12 items-center gap-2 px-2 sm:px-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Choose module"
+            onClick={() => navigate("/")}>
+            <IconHome size={18} />
+          </Button>
+          <div className="flex min-w-0 items-baseline gap-2">
             <button
-              title="Preprocess"
-              onClick={() => navigate("/preprocess")}
-              className="flex h-8 w-8 items-center justify-center rounded transition-colors hover:bg-accent">
-              <IconCrop size={18} />
+              type="button"
+              title="Back to start page"
+              className="hidden font-semibold hover:underline sm:inline"
+              onClick={() => navigate("/")}>
+              Posteval
             </button>
+            <span className="hidden text-muted-foreground sm:inline">/</span>
+            <span className="truncate font-medium">{mod.title}</span>
+          </div>
 
-            <div className="mx-4 h-8 w-[1px] bg-border" />
-
-            {loadedFilemanagment && (
-              <div className="flex items-center">
-                <ToolbarButton
-                  key={loadedFilemanagment.codeName}
-                  tool={loadedFilemanagment}
-                  onClickOpen={() => { }}
-                  onClickSet={setTool}
-                  isOpen={true}
-                  activeTool={tool}
-                />
+          {current && data && (
+            <div className="mx-auto flex min-w-0 items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Previous image (←)"
+                disabled={isDisabled("previous")}
+                onClick={() => setTool("previous")}>
+                <IconChevronLeft size={18} />
+              </Button>
+              <div className="flex min-w-0 flex-col items-center leading-tight">
+                <span
+                  className="max-w-[16rem] truncate text-sm font-medium"
+                  title={current.file.name}>
+                  {current.file.name}
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {view.index + 1} of {data.length}
+                  {mod.showsCalibration &&
+                    (calibrated ? " · DICOM scale" : " · no scale")}
+                </span>
               </div>
-            )}
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Next image (→)"
+                disabled={isDisabled("next")}
+                onClick={() => setTool("next")}>
+                <IconChevronRight size={18} />
+              </Button>
+            </div>
+          )}
 
-            <div className="mx-4 h-8 w-[1px] bg-border/40" />
-            {removeFiles && (
-              <div className="flex items-center">
-                <ToolbarButton
-                  key={removeFiles.codeName}
-                  tool={removeFiles}
-                  onClickOpen={() => { }}
-                  onClickSet={setTool}
-                  isOpen={true}
-                  activeTool={tool}
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-1",
+              noData && "ml-auto"
+            )}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+              title={mod.preprocessHint}
+              onClick={() => navigate(preprocessPath(mode))}>
+              <IconSettingsAutomation size={16} />
+              <span className="hidden sm:inline">{mod.preprocessLabel}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+              title="Import a saved session or converted DICOM ZIP"
+              onClick={importSession}>
+              <IconFileZip size={16} />
+              <span className="hidden lg:inline">Import</span>
+            </Button>
+            <Popover open={exportOpen} onOpenChange={setExportOpen}>
+              <PopoverTrigger asChild disabled={noData}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={noData}>
+                  <IconDownload size={16} />
+                  <span className="hidden sm:inline">Export</span>
+                  <IconChevronDown size={14} />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64 p-1">
+                <MenuItem
+                  icon={<IconFileSpreadsheet size={16} />}
+                  label="Measured values (CSV)"
+                  disabled={isDisabled("exportAngles")}
+                  onClick={() => runExport("exportAngles")}
                 />
-              </div>
+                <MenuItem
+                  icon={<IconImageInPicture size={16} />}
+                  label="Current image with lines"
+                  disabled={isDisabled("downloadImage")}
+                  onClick={() => runExport("downloadImage")}
+                />
+                <MenuItem
+                  icon={<IconBookDownload size={16} />}
+                  label="All images with lines (ZIP)"
+                  disabled={isDisabled("downloadImages")}
+                  onClick={() => runExport("downloadImages")}
+                />
+                <div className="my-1 h-px bg-border" />
+                <MenuItem
+                  icon={<IconDeviceFloppy size={16} />}
+                  label="Save session (ZIP)"
+                  disabled={isDisabled("export")}
+                  onClick={() => runExport("export")}
+                />
+              </PopoverContent>
+            </Popover>
+            {!noData && (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Close images"
+                onClick={closeImages}>
+                <IconX size={18} />
+              </Button>
             )}
-            <div className="mx-4 h-8 w-[1px] bg-border/40" />
-            <div className="flex items-center gap-2">
+          </div>
+        </div>
+
+        {/* Row 2: measurements of this module + image controls */}
+        {!noData && (
+          <div className="flex h-12 items-center gap-1 overflow-x-auto border-t px-2 sm:px-3">
+            <div className="flex shrink-0 border border-foreground/25">
+              <ToolButton
+                active={tool === "drag"}
+                title="Pan with the mouse, zoom with the wheel"
+                onClick={() => setTool("drag")}>
+                <IconHandMove size={16} />
+                Pan & zoom
+              </ToolButton>
+            </div>
+
+            {mod.groups.map((group) => (
+              <div
+                key={group.name}
+                className="ml-3 flex shrink-0 items-center gap-2">
+                <span className="hidden text-xs text-muted-foreground xl:inline">
+                  {group.name}
+                </span>
+                <div className="flex border border-foreground/25">
+                  {group.measurements.map((meas) => {
+                    const used =
+                      current.usedAngle[
+                        meas.codeName as keyof typeof current.usedAngle
+                      ];
+                    const locked =
+                      needsCalibration(meas.codeName) && !calibrated;
+                    return (
+                      <ToolButton
+                        key={meas.codeName}
+                        active={tool === meas.codeName}
+                        // Shown on the image while panning, so mark it even when not the active tool.
+                        shown={current.lastSelectedAngleTool === meas.codeName}
+                        muted={locked}
+                        title={
+                          locked
+                            ? `${meas.title}, needs a DICOM image`
+                            : meas.title
+                        }
+                        onClick={() => setTool(meas.codeName)}>
+                        {toolName(meas.codeName)}
+                        {used && (
+                          <IconCheck size={13} className="-mr-1 opacity-60" />
+                        )}
+                      </ToolButton>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                title="Flip image horizontally"
+                disabled={isDisabled("flip")}
+                onClick={() => setTool("flip")}>
+                <IconFlipVertical size={18} />
+              </Button>
               <ImageAdjust
-                brightness={data?.[view.index]?.brightness ?? 100}
-                contrast={data?.[view.index]?.contrast ?? 100}
+                brightness={current.brightness ?? 100}
+                contrast={current.contrast ?? 100}
                 onChange={setImageAdjust}
-                disabled={!data}
               />
               <ColorPicker
                 value={lineColor}
                 onChange={setLineColor}
                 className="h-8 w-8"
+                title="Line colour"
               />
             </div>
           </div>
-
-          {data !== null && data[view.index] && (
-            <div className="absolute right-4 top-1/2 flex -translate-y-1/2 flex-col items-end gap-1 pr-2 text-right text-sm leading-none">
-              <div className="max-w-[200px] truncate">
-                {data[view.index].file.name.split(".").slice(0, -1).join(".")}
-              </div>
-
-              <div className="whitespace-nowrap">
-                <span className="mr-1">Angle:</span>
-                {data[view.index].lastSelectedAngleTool || "None"}
-              </div>
-
-              <div>
-                {view.index + 1} /{" "}
-                <span className="font-bold">{data.length}</span>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
     );
   }
